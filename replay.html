@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracking replay · CVModelLab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#145849"/><path d="M7 14V8h6m8 0h6v6m0 6v6h-6m-8 0H7v-6" stroke="#dcffac" stroke-width="2"/><circle cx="17" cy="17" r="4" fill="#dcffac"/></svg>CVModelLab</div>
+  <span class="org">OpenSportSense</span>
+  <a href="https://github.com/aaron-ragsdale/CVModelLab#readme" target="_blank" rel="noopener">Lab guide ↗</a>
+</div></header>
+<main class="wrap">
+  <nav><a href="index.html">01 Camera</a><a aria-current="page" href="replay.html">02 Tracking replay</a></nav>
+  <div class="intro"><div><small>02 / SAME FRAMES</small><h1>Tracking replay</h1>
+  <p>Record one reach. Compare two markers across multiple pose models.</p></div>
+  <span class="local">Frames stay in this tab</span></div>
+  <div class="layout">
+    <section class="preview">
+      <div id="screen">
+        <video muted playsinline hidden style="transform:scaleX(-1)"></video>
+        <canvas id="view" width="640" height="360" hidden></canvas>
+        <div id="empty"><h2>Four-second capture</h2><p>Face the camera with both wrists in view.</p><button id="start">Start camera</button></div>
+        <span id="badge">Offline</span>
+        <div id="prompt" hidden></div>
+      </div>
+      <div class="tools"><span class="key">● Wrist</span><span class="key finger">◎ Finger mean</span><button class="plain" id="clear" disabled>Clear &amp; stop</button></div>
+      <div id="scrub" hidden>
+        <input type="range" min="0" id="position" aria-label="Frame">
+        <div class="bar"><button id="prev" aria-label="Previous frame">‹</button><button id="next" aria-label="Next frame">›</button>
+        <span id="frame"></span><select id="overlay" aria-label="Overlay"></select></div>
+        <details><summary>Check wrist accuracy</summary>
+          <p>Choose your anatomical side, then click the visible wrist center on the mirrored frame. Leave hidden wrists unmarked.</p>
+          <div class="bar"><select id="side" aria-label="Wrist to mark"><option value="">Inspect only</option><option value="0">Mark left wrist</option><option value="1">Mark right wrist</option></select><button id="undo" class="plain">Clear frame</button></div>
+          <p id="error"></p>
+        </details>
+      </div>
+    </section>
+    <aside>
+      <h2>1 · Capture</h2>
+      <p>Hold still for 2 seconds. Then reach out and back quickly with both hands for 2 seconds. The camera stops automatically.</p>
+      <button id="record" disabled>Capture after countdown</button>
+      <p id="capture" role="status">Use the same lighting and distance as your camera test.</p>
+      <div class="experiment">
+        <h2>2 · Compare</h2>
+        <p>Run models in sequence on the same frames. Each model downloads on demand.</p>
+        <div id="models">
+          <label><input type="checkbox" value="lite" checked> Lite</label>
+          <label><input type="checkbox" value="full" checked> Full</label>
+          <label><input type="checkbox" value="heavy"> Heavy</label>
+        </div>
+        <button id="compare" disabled>Run comparison</button>
+        <progress id="progress" hidden></progress>
+        <p id="status" role="status"></p>
+        <label>Minimum visibility <output id="level">0.55</output>
+          <input type="range" id="threshold" min="0" max="1" step="0.05" value="0.55">
+        </label>
+        <p>Change the threshold to see which markers disappear without rerunning inference.</p>
+      </div>
+    </aside>
+  </div>
+  <section id="results">
+    <div class="bar"><h2>Tracking results</h2><button class="plain" id="save" disabled>Export CSV ↓</button></div>
+    <p id="hint">The export contains frame timing, wrist and finger coordinates, visibility and model timings. No images or video.</p>
+    <div class="scroll"><table hidden><thead><tr><th>Model</th><th>Side</th><th>Marker</th><th>Still spread</th><th>Still missing</th><th>Reach missing</th><th>Longest loss</th><th>Median inference</th></tr></thead><tbody></tbody></table></div>
+    <p id="notes">Spread is the RMS distance from the marker’s own center during the hold, in replay pixels. Missing counts include points below the visibility threshold. Inference time excludes the first frame. Scrub to inspect movement and lag.</p>
+  </section>
+  <footer>OpenSportSense · Single person · MediaPipe Pose on CPU · No extra smoothing</footer>
+</main>
+<script type="module" src="replay.js"></script>
+</body></html>

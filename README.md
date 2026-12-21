@@ -44,7 +44,7 @@ The app uses video frame callbacks where available and otherwise samples changes
 
 ### Learning path
 
-Only experiment 01 is implemented. Keep game logic and SDK releases separate from this lab.
+Experiments 01 and 02 are live. Replay includes a first comparison of three pose models. Keep game logic and SDK releases separate from this lab.
 
 | Next experiment | What to vary | What would we learn? |
 | --- | --- | --- |
@@ -63,3 +63,18 @@ A stable camera baseline lets us investigate later stages. It cannot establish w
 - [lab.js](lab.js) handles capture, browser callbacks, device controls, calibration, timed runs and export.
 - [metrics.mjs](metrics.mjs) contains the calculations without UI dependencies. Run `node --test metrics.test.mjs` with a recent Node installation.
 - [index.html](index.html) and [style.css](style.css) define the lab interface.
+
+## Experiment 02 · [Tracking replay](https://aaron-ragsdale.github.io/CVModelLab/replay.html)
+
+**Question** When a marker jumps or disappears, did the browser deliver an irregular frame, did the pose estimate move, or did the visibility gate hide a measurement?
+
+1. Start the camera. It requests 720p at 30 FPS. Keep your whole upper body and both hands visible. Capture after the three-second countdown. Hold still for two seconds, then reach out and return over two seconds.
+2. Run Lite and Full at the default 0.55 visibility cutoff. Heavy is optional. The camera stops before analysis. Each model receives the same images and media timestamps in sequence. Try three captures each of one moving arm with the other held still, two moving arms, and crossing the wrists. Keep lighting and distance fixed. Export before clearing, navigating away or closing the tab.
+3. Scrub around a jump. Compare the wrist and the finger mean, then switch the model on the same frame. **Check wrist accuracy** lets you click a visible wrist center. The white cross is shared between models. The error is the distance from your click to the estimated wrist. Mark before inference to reduce bias. Skip occluded wrists. The wrist and finger mean target different anatomical points.
+4. Try visibility thresholds of 0.35, 0.55 and 0.75. Lowering the threshold can expose a poor estimate. A disappearing marker can mean no pose, low visibility, low presence or a point outside the frame. The CSV includes the underlying coordinates, scores and number of contributing fingers. Missing presence scores are blank and pass the presence check. Retain a 0.55 export for comparisons.
+
+**Timing and limits.** The app keeps up to 120 frames in memory, fits each within 640 × 480 without upscaling, skips samples less than 23 ms apart and stores the original media timestamps. The preview is mirrored. Exported coordinates use the unmirrored replay image with the origin at the upper left. Frame intervals describe retained samples, which can skip camera frames. Phase boundaries use browser time. The prompts do not verify movement. The export has one row per model, frame and side. Do not sum inference time across sides.
+
+MediaPipe Tasks Vision 0.10.21 and its WebAssembly files load from jsDelivr. Model weights load from Google Storage. Images stay in browser memory. Clear & stop discards the clip and results. Each selected model starts fresh in VIDEO mode on CPU with one person and detection, presence and tracking thresholds of 0.5. The SDK and games are independent. No game smoothing or fallback is applied. The model can still have its own temporal behavior. Finger mean uses available pinky, index and thumb points. Hold spread uses valid frames only and needs at least three points. Low spread does not guarantee accuracy. Replay time excludes startup from the median and cannot measure live camera-to-display delay.
+
+See [controlled tests](EXPERIMENTS.md) for the initial diagnostic runs. Run all calculation tests with `node --test *.test.mjs`.
