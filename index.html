@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera baseline · CVModelLab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#145849"/><path d="M7 14V8h6m8 0h6v6m0 6v6h-6m-8 0H7v-6" stroke="#dcffac" stroke-width="2"/><circle cx="17" cy="17" r="4" fill="#dcffac"/></svg>CVModelLab</div>
+  <span class="org">OpenSportSense</span>
+  <a href="https://github.com/aaron-ragsdale/CVModelLab#readme" target="_blank" rel="noopener">Lab guide ↗</a>
+</div></header>
+<main class="wrap">
+  <div class="intro"><div><small>01 / CAMERA</small><h1>Camera baseline</h1>
+  <p>Check light, framing and frame timing before running a model.</p></div>
+  <span class="local">Processed on this device</span></div>
+  <div class="layout">
+    <section class="preview">
+      <div id="screen">
+        <video muted playsinline></video>
+        <div id="grid" hidden></div>
+        <div id="empty"><svg viewBox="0 0 80 80" width="78" height="78" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 28V12h16m30 0h16v16m0 24v16H55m-30 0H9V52"/><circle cx="40" cy="40" r="17"/><circle cx="40" cy="40" r="7"/></svg>
+        <h2>Camera preview</h2><p>Allow camera access to see your live measurements.</p>
+        <button id="start">Start camera</button></div>
+        <span id="badge">Offline</span>
+      </div>
+      <div class="tools"><label><input type="checkbox" id="mirror" checked> Mirror</label><label><input type="checkbox" id="thirds"> Grid</label>
+      <button id="stop" class="plain" disabled>Stop camera</button></div>
+      <div class="metrics">
+        <div>Stream size<strong id="size">–</strong></div>
+        <div>Reported FPS<strong id="rate">–</strong></div>
+        <div>Observed FPS<strong id="fps">–</strong></div>
+        <div>Mean luma<strong id="light">–</strong></div>
+      </div>
+    </section>
+    <aside>
+      <h2>Capture settings</h2>
+      <label>Camera<select id="device"><option value="">Default camera</option></select></label>
+      <div class="pair">
+        <label>Resolution<select id="res"><option value="640">640 × 360</option><option value="1280" selected>1280 × 720</option><option value="1920">1920 × 1080</option><option value="0">Auto</option></select></label>
+        <label>Frame rate<select id="target"><option>15</option><option selected>30</option><option>60</option><option value="0">Auto</option></select></label>
+      </div>
+      <button id="apply" disabled>Apply settings</button>
+      <p id="message" role="status">These are requests. Check the measurements to see what your device delivers.</p>
+      <details><summary>Exposure &amp; focus</summary><div id="hardware">Start the camera to check available controls.</div></details>
+      <details><summary>Framing &amp; scale</summary>
+        <p>Hold a ruler or an object of known length parallel to the camera at the distance you’ll play. Click both ends in the preview.</p>
+        <label>Reference length (cm)<input id="length" type="number" value="30" min="0.01" step="any"></label>
+        <button id="measure" disabled>Mark endpoints</button>
+        <p id="scale" role="status"></p>
+      </details>
+      <div class="experiment">
+        <h2>10-second test</h2>
+        <p>Hold still for five seconds, then wave both hands. Change one setting and repeat.</p>
+        <button id="run" disabled>Run baseline</button>
+        <progress id="progress" max="10" value="0" hidden></progress>
+        <p id="cue" role="status"></p>
+      </div>
+    </aside>
+  </div>
+  <section class="graphs">
+    <div><h2>Frame intervals <span id="gap"></span></h2><canvas width="576" height="110" id="timing"></canvas>
+      <p>Time between browser observations over the last 3 seconds. Taller bars mean longer gaps. The line marks one reported frame period.</p></div>
+    <div><h2>Light distribution <span id="clip"></span></h2><canvas width="576" height="110" id="hist"></canvas>
+      <p>Dark pixels appear on the left, bright pixels on the right. Spikes at the edges can indicate lost detail.</p></div>
+  </section>
+  <section id="results"><div class="bar"><h2>Session results</h2><button class="plain" id="save" disabled>Export CSV ↓</button></div>
+    <p id="hint">Run a test to compare settings here. Reloading clears the session.</p>
+    <div class="scroll"><table hidden><thead><tr><th>Run</th><th>Requested</th><th>Reported</th><th>Observed FPS</th><th>95th % gap</th><th>Mean luma</th><th>px/cm</th><th>Still FPS</th><th>Wave FPS</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <footer>OpenSportSense · Camera lab &nbsp; / &nbsp; No pose model or smoothing active</footer>
+</main>
+<script type="module" src="lab.js"></script>
+</body></html>
