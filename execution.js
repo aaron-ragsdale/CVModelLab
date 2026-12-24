@@ -1,4 +1,5 @@
-import {MODES,latestDue,summarizeExecution,percentile} from './execution-metrics.mjs';
+import {MODES,latestDue,summarizeExecution,percentile,repeatTimeline} from './execution-metrics.mjs';
+import {collectHardware} from './hardware-probe.mjs';
 const $=id=>document.getElementById(id),video=$('exec-video'),view=$('exec-view'),ctx=view.getContext('2d');
 const VERSION='0.10.36-rc.20260613',CDN='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@'+VERSION;
 let stream=null,frames=[],captures=[],results=[],mode='off',epoch=0,clipInfo=null,libraryPromise,activeWorker=null,nextRun=1;
@@ -10,7 +11,7 @@ function controls(){
  $('capture').disabled=mode!=='live';
  $('camera-stop').disabled=mode==='off'||mode==='running';
  $('run').disabled=mode!=='ready'||!checked().length;
- $('model').disabled=busy;document.querySelectorAll('#exec-mode-list input').forEach(x=>x.disabled=busy);
+ $('model').disabled=busy;$('repeats').disabled=busy;document.querySelectorAll('#exec-mode-list input').forEach(x=>x.disabled=busy);
  $('save-json').disabled=mode==='running'||!results.length;$('save-csv').disabled=mode==='running'||!results.length;
  $('empty').hidden=mode!=='off'&&mode!=='opening';video.hidden=!['live','capturing'].includes(mode);
  view.hidden=!['ready','running'].includes(mode);$('exec-prompt').hidden=mode!=='capturing';
@@ -110,20 +111,21 @@ function render(frame,points){
  for(const p of points||[]){if(!p)continue;ctx.beginPath();ctx.arc(p.x*view.width,p.y*view.height,6,0,Math.PI*2);ctx.fillStyle='#63ffcf';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#17201d';ctx.stroke();}
 }
 // The same bitmap-transfer preparation is used for both adapters. No queued work.
-async function runPaced(adapter,clip){
- const duration=clip.durationMs,samples=[],gaps=[];
+async function runPaced(adapter,clip,repeats){
+ const duration=clip.durationMs*repeats,samples=[],gaps=[];
+ const timeline=repeatTimeline(frames,clip.durationMs,repeats);
  let lastDraw=-1,lastSent=-1,previousTick=null,busy=false,latest=[],failure=null,pending=null,interrupted=false,done=false;
  const started=performance.now();
  const visibility=()=>{if(document.hidden)interrupted=true;};
  document.addEventListener('visibilitychange',visibility);
  async function submit(index){
   busy=true;lastSent=index;
-  const nominal=started+frames[index].offset,prepStart=performance.now();
+  const nominal=started+timeline[index].offset,prepStart=performance.now();
   try{
-   const bitmap=await createImageBitmap(frames[index].image),prepared=performance.now();
-   const r=await adapter.infer(bitmap,1000+frames[index].offset),returned=performance.now();
+   const bitmap=await createImageBitmap(timeline[index].image),prepared=performance.now();
+   const r=await adapter.infer(bitmap,1000+timeline[index].offset),returned=performance.now();
    latest=r.wrists;
-   samples.push({frame:index+1,sourceOffsetMs:frames[index].offset,prepareMs:prepared-prepStart,inferenceMs:r.inferenceMs,roundTripMs:returned-prepared,ageMs:returned-nominal,wrists:r.wrists});
+   samples.push({frame:index+1,sourceOffsetMs:timeline[index].offset,prepareMs:prepared-prepStart,inferenceMs:r.inferenceMs,roundTripMs:returned-prepared,ageMs:returned-nominal,wrists:r.wrists});
   }catch(e){failure=e;}finally{busy=false;}
  }
  try{
@@ -133,8 +135,8 @@ async function runPaced(adapter,clip){
     if(previousTick!==null)gaps.push(now-previousTick);previousTick=now;
     const elapsed=Math.max(0,now-started);
     if(document.hidden||interrupted||failure||elapsed>=duration){done=true;resolve();return;}
-    const i=latestDue(frames,elapsed,lastDraw);
-    if(i>=0){lastDraw=i;render(frames[i],latest);}
+    const i=latestDue(timeline,elapsed,lastDraw);
+    if(i>=0){lastDraw=i;render(timeline[i],latest);}
     if(!busy&&i>lastSent){pending=submit(i);}
     requestAnimationFrame(tick);
    }
@@ -146,12 +148,16 @@ async function runPaced(adapter,clip){
   if(failure)throw failure;
   if(interrupted||document.hidden)throw Error('Tab became hidden; repeat while visible');
   if(!samples.length)throw Error('No inference result during replay');
-  return {samples,renderGapsMs:gaps,...summarizeExecution(samples,gaps,frames.length,duration)};
+  const windows=[];for(let start=0;start<duration;start+=10000){
+   const end=Math.min(start+10000,duration),s=samples.filter(r=>r.sourceOffsetMs>=start&&r.sourceOffsetMs<end),available=timeline.filter(f=>f.offset>=start&&f.offset<end).length;
+   windows.push({startMs:start,endMs:end,submitted:s.length,available,effectiveHz:s.length/((end-start)/1000),p95InferenceMs:percentile(s.map(r=>r.inferenceMs)),p95AgeMs:percentile(s.map(r=>r.ageMs))});
+  }
+  return {durationMs:duration,repeats,windows,samples,renderGapsMs:gaps,...summarizeExecution(samples,gaps,timeline.length,duration)};
  }finally{done=true;document.removeEventListener('visibilitychange',visibility);}
 }
 $('run').onclick=async()=>{
  if(mode!=='ready'||document.hidden)return;
- const selected=MODES.filter(c=>checked().includes(c.id)),model=$('model').value,clip=clipInfo;
+ const selected=MODES.filter(c=>checked().includes(c.id)),model=$('model').value,clip=clipInfo,repeats=Number($('repeats').value);
  mode='running';controls();
  for(const c of selected){
   let adapter;const row={run:nextRun++,clip:clip.id,model,mode:c.id,delegate:c.delegate,status:'pending'};
@@ -162,8 +168,8 @@ $('run').onclick=async()=>{
    message('Warming up '+c.label+' (3 calls)…');
    for(let i=0;i<3;i++){const bitmap=await createImageBitmap(frames[0].image);await adapter.infer(bitmap,i*33);}
    if(document.hidden)throw Error('Tab hidden before playback');
-   message('Replaying '+c.label+'…');
-   Object.assign(row,await runPaced(adapter,clip),{status:'Completed (requested delegate)'});
+   message('Replaying '+c.label+' · '+repeats+' clip loop(s)…');
+   Object.assign(row,await runPaced(adapter,clip,repeats),{status:'Completed (requested delegate)'});
   }catch(e){row.status='Failed: '+(e?.message||String(e));}
   finally{try{await adapter?.close();}catch(e){row.status+='; cleanup: '+e.message;}table();}
   if(document.hidden)break;
@@ -173,13 +179,13 @@ $('run').onclick=async()=>{
 const fmt=n=>n==null?'—':Number(n).toFixed(1);
 function table(){
  const body=$('results-table').querySelector('tbody');body.replaceChildren();
- for(const r of results){const tr=body.insertRow();for(const v of [r.run,MODES.find(c=>c.id===r.mode)?.label,r.model,fmt(r.initMs),r.submitted==null?'—':r.submitted+' / '+(r.submitted+r.skipped),fmt(r.effectiveHz),fmt(r.medianInferenceMs),fmt(r.p95InferenceMs),fmt(r.p95AgeMs),fmt(r.p95PrepareMs),fmt(r.p95NonInferenceMs),fmt(r.renderHz),fmt(r.p95RenderGapMs),r.renderGapsOver50??'—',r.visibleWristFraction==null?'—':fmt(r.visibleWristFraction*100)+'%',r.status])tr.insertCell().textContent=v;}
+ for(const r of results){const tr=body.insertRow();for(const v of [r.run,MODES.find(c=>c.id===r.mode)?.label,r.model,fmt(r.durationMs==null?null:r.durationMs/1000),fmt(r.initMs),r.submitted==null?'—':r.submitted+' / '+(r.submitted+r.skipped),fmt(r.effectiveHz),fmt(r.medianInferenceMs),fmt(r.p95InferenceMs),fmt(r.p95AgeMs),fmt(r.p95PrepareMs),fmt(r.p95NonInferenceMs),fmt(r.renderHz),fmt(r.p95RenderGapMs),r.renderGapsOver50??'—',r.visibleWristFraction==null?'—':fmt(r.visibleWristFraction*100)+'%',r.status])tr.insertCell().textContent=v;}
  $('results-table').hidden=!results.length;
 }
 function download(name,content,mime){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type:mime}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-$('save-json').onclick=()=>download('execution-benchmark.json',JSON.stringify({schema:'cvmodellab-execution-v1',sdkVersion:VERSION,userAgent:navigator.userAgent,logicalCores:navigator.hardwareConcurrency,deviceMemoryGB:navigator.deviceMemory??null,offscreenCanvas:typeof OffscreenCanvas!=='undefined',captures,results},null,2),'application/json');
+$('save-json').onclick=async()=>{ $('save-json').disabled=true;try{const hardware=await collectHardware();download('execution-benchmark.json',JSON.stringify({hardware,schema:'cvmodellab-execution-v1',sdkVersion:VERSION,userAgent:navigator.userAgent,logicalCores:navigator.hardwareConcurrency,deviceMemoryGB:navigator.deviceMemory??null,offscreenCanvas:typeof OffscreenCanvas!=='undefined',captures,results},null,2),'application/json');}catch(e){message('Export failed: '+e.message);}finally{$('save-json').disabled=false;}};
 $('save-csv').onclick=()=>{
- const keys=['run','clip','model','mode','delegate','initMs','submitted','skipped','effectiveHz','medianInferenceMs','p95InferenceMs','p95AgeMs','p95PrepareMs','p95RoundTripMs','p95NonInferenceMs','renderHz','p95RenderGapMs','renderGapsOver50','visibleWristFraction','status'];
+ const keys=['run','clip','model','mode','delegate','durationMs','repeats','initMs','submitted','skipped','effectiveHz','medianInferenceMs','p95InferenceMs','p95AgeMs','p95PrepareMs','p95RoundTripMs','p95NonInferenceMs','renderHz','p95RenderGapMs','renderGapsOver50','visibleWristFraction','status'];
  const q=v=>'"'+String(v??'').replaceAll('"','""')+'"';download('execution-benchmark.csv',[keys.join(','),...results.map(r=>keys.map(k=>q(r[k])).join(','))].join('\r\n'),'text/csv');
 };
 controls();

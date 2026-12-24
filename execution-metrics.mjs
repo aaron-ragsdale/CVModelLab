@@ -32,3 +32,9 @@ export function summarizeExecution(samples,gaps,frameCount,duration){
   renderGapsOver50:gaps.filter(n=>n>50).length,
   visibleWristFraction:samples.length?samples.reduce((n,s)=>n+s.wrists.filter(Boolean).length,0)/(samples.length*2):null};
 }
+
+// Repeat references to the original retained images, not copies; preserve monotonic timestamps.
+export function repeatTimeline(frames,duration,repeats){
+ if(!Number.isInteger(repeats)||repeats<1||!Number.isFinite(duration)||duration<=0||frames.at(-1)?.offset>=duration)throw Error('Invalid replay duration');
+ return Array.from({length:repeats},(_,loop)=>frames.map(f=>({...f,offset:f.offset+loop*duration}))).flat();
+}

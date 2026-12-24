@@ -80,3 +80,5 @@ nav a[aria-current]{color:var(--green);border-bottom:2px solid;padding-bottom:4p
 #level{float:right}
 #position{margin:6px 0 12px}
 @media(max-width:480px){.key{font-size:12px}#overlay{margin:0}}
+
+nav{flex-wrap:wrap;row-gap:10px}
