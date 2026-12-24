@@ -6,7 +6,7 @@ import path from 'node:path';
 const base=new URL('.',import.meta.url);
 test('worker executes both modes on original image and maps local crop coordinates',async()=>{
  const calls=[],messages=[];
- class Canvas {constructor(w,h){this.width=w;this.height=h;}getContext(){return {drawImage:(...args)=>calls.push(['draw',...args])};}}
+ class Canvas {constructor(w,h){this.width=w;this.height=h;}getContext(){return {drawImage:(...args)=>calls.push(['draw',...args]),getImageData:()=>({data:new Uint8ClampedArray([30,30,30,255,90,90,90,255])}),putImageData:()=>calls.push(['put'])};}}
  const mock={OffscreenCanvas:Canvas,performance:{now:()=>0},console};
  mock.self=mock;
  mock.postMessage=m=>messages.push(m);
@@ -15,7 +15,7 @@ test('worker executes both modes on original image and maps local crop coordinat
  }})},HandLandmarker:{createFromOptions:async()=>({detect:input=>{
   calls.push(['hand',input.width,input.height]);return {landmarks:(input.width===input.height?[.5]:[.25,.75]).map(x=>Array.from({length:21},()=>({x,y:.5,z:0})))};
  }})}};
- const context=vm.createContext(mock);mock.importScripts=url=>{if(url.startsWith('./'))vm.runInContext(fs.readFileSync(new URL(url.split('?')[0],base),'utf8'),context);};
+ const context=vm.createContext(mock);mock.importScripts=(...urls)=>{for(const url of urls)if(url.startsWith('./'))vm.runInContext(fs.readFileSync(new URL(url.split('?')[0],base),'utf8'),context);};
  vm.runInContext(fs.readFileSync(new URL('spatial-worker.js',base),'utf8'),context);
  await mock.onmessage({data:{id:1,type:'init',settings:{model:'lite',delegate:'GPU',roiScale:2.1}}});assert.equal(messages[0].ok,true);
  let closed=false;const bitmap={width:1280,height:720,close(){closed=true;}};
@@ -26,4 +26,7 @@ test('worker executes both modes on original image and maps local crop coordinat
  assert.ok(Math.abs(result.roiAssigned.left.wrist.x-320)<=1);assert.ok(Math.abs(result.roiAssigned.right.wrist.x-960)<=1);
  assert.ok(calls.some(c=>c[0]==='hand'&&c[1]===1280&&c[2]===720));
  assert.ok(calls.some(c=>c[0]==='draw'&&c[1]===bitmap&&c.length===10));
+ await mock.onmessage({data:{id:3,type:'init',settings:{model:'lite',delegate:'GPU',roiScale:2.1,preprocess:'gamma'}}});
+ await mock.onmessage({data:{id:4,type:'frame',index:0,t:1000,bitmap}});
+ const enhanced=messages[3];assert.equal(enhanced.ok,true);assert.ok(enhanced.lighting.after.mean>enhanced.lighting.before.mean);assert.equal(enhanced.lighting.gamma,.65);assert.ok(calls.some(c=>c[0]==='put'));
 });
