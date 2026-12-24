@@ -1,0 +1,4 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {countShape,inputFor,stats,maxDiff} from './runtime-metrics.mjs';
+test('static shape bounds',()=>{assert.equal(countShape([1,30,26]),780);assert.throws(()=>countShape([1,-1]));assert.throws(()=>countShape([9000000]));});
+test('deterministic inputs and fixture validation',()=>{assert.deepEqual(inputFor([1,3]),inputFor([1,3]));assert.deepEqual([...inputFor([1,2],{schema:'cvstudio-litert-fixture-v1',shape:[1,2],values:[1,2]})],[1,2]);assert.throws(()=>inputFor([2],{schema:'cvstudio-litert-fixture-v1',shape:[1,2],values:[1,2]}));});
+test('timings and output parity',()=>{assert.deepEqual(stats([1,2,3,4]),{median:2.5,p95:4,callsPerSecond:400});assert.equal(maxDiff([[1,2]],[[1,2.5]]),.5);assert.throws(()=>maxDiff([[1]],[[1,2]]));assert.throws(()=>maxDiff([[NaN]],[[1]]));});

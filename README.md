@@ -78,3 +78,13 @@ A stable camera baseline lets us investigate later stages. It cannot establish w
 MediaPipe Tasks Vision 0.10.21 and its WebAssembly files load from jsDelivr. Model weights load from Google Storage. Images stay in browser memory. Clear & stop discards the clip and results. Each selected model starts fresh in VIDEO mode on CPU with one person and detection, presence and tracking thresholds of 0.5. The SDK and games are independent. No game smoothing or fallback is applied. The model can still have its own temporal behavior. Finger mean uses available pinky, index and thumb points. Hold spread uses valid frames only and needs at least three points. Low spread does not guarantee accuracy. Replay time excludes startup from the median and cannot measure live camera-to-display delay.
 
 See [controlled tests](EXPERIMENTS.md) for the initial diagnostic runs. Run all calculation tests with `node --test *.test.mjs`.
+
+
+## Experiment 03 · LiteRT runtime
+Open [Runtime benchmark](runtime.html) from the lab (HTTPS or localhost). Select a local .tflite file, optionally the fixture JSON produced by CVTrainingStudio's export script, and choose WASM / WebGPU / WebNN. The browser lazily loads pinned LiteRT.js 2.6.0 from jsDelivr; no model or fixture is uploaded. Use the same artifact across devices.
+- First version: one fixed-shape float32 input and float32 outputs, no preprocessing, no direct game or camera integration. GPU/NPU delegation is not proven; some requests may fall back or fail.
+- Startup compilation, warmup, measured raw samples, p50/p95, calls/s, output differences vs reference and first WASM run are separate; results JSON includes model SHA-256, device/browser details and a fixture hash if supplied, not the input values. Keep the original fixture securely for repeatability.
+- Run three repeats of 10 warmups + 50 measured calls per configuration with tab visible; compare the same file, same input, same device. Reverse order using separate runs; note power mode, browser and thermal state. No accuracy claim from synthetic inputs.
+- To compare an INT8-weight variant use float32 I/O and the identical fixture. Check reference difference first, then file size, timings and held-out classification performance. Do not compare a quantized model with changed preprocessing. No direct ONNX benchmark yet.
+- If conversion or browser compatibility fails, use [Google Model Tester](https://developers.google.com/edge/litert/web/get_started) as an independent check.
+- Run `node --test *.test.mjs` for calculation tests.
