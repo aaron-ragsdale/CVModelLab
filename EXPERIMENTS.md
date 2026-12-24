@@ -32,3 +32,7 @@ Repeat the sharp 30 FPS translation with Lite and Full. On frames 40 through 59 
 In the one-arm case all accepted masked wrist estimates were over 20 px from the reference. At cutoffs of 0.35, 0.55 and 0.75, Full accepted 20, 8 and 4 of those frames, respectively, while missing 0, 2 and 8 unmasked frames after warmup. Lite accepted all 20 masked estimates at all three thresholds. Visibility alone was insufficient. A tracker that is always visible can still be wrong.
 
 The next check is to label visible wrists during fast reaches and after crossing, and compare errors, missing frames and recovery time on the same clip. Keep these synthetic results separate from webcam measurements.
+
+
+## 08 · Spatial estimation (prospective)
+Compare full-frame and pose-guided hand model on identical source captures. Freeze settings, annotate wrist and palm independently, test stationary/rotation/rapid/reversal/edge/cross/face/reentry, compare coverage and common-label errors; record raw candidates and association failures. Offline timing only. See README 08 for exact controls, caveats and export details. Not yet live validated.
