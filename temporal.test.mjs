@@ -45,3 +45,17 @@ test('reject bad timestamps and confidence',()=>{
  assert.throws(()=>evaluate([sample(33,120),sample(33,121)],640,360));
  assert.equal(observation([{x:.3,y:.2,visibility:.1}],0,640,360,DEFAULTS),null);
 });
+
+test('filter input defaults satisfy HTML min, max, and step constraints',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const html=await readFile(new URL('./temporal.html',import.meta.url),'utf8');
+ for(const name of ['cutoff','beta','measurementNoise','accelerationNoise']){
+  const tag=html.match(new RegExp('<input id="'+name+'"[^>]*>'))?.[0];
+  assert.ok(tag,name+' field exists');
+  const attr=k=>Number(tag.match(new RegExp(k+'="([^"]+)"'))?.[1]);
+  const min=attr('min'),max=attr('max'),step=attr('step')||1,value=attr('value');
+  assert.equal(value,DEFAULTS[name],name+' default matches algorithm');
+  assert.ok(value>=min&&value<=max,name+' range');
+  assert.ok(Math.abs((value-min)/step-Math.round((value-min)/step))<1e-8,name+' step');
+ }
+});

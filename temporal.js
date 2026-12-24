@@ -10,7 +10,7 @@ function controls(){
  $('start').disabled=active;$('record').disabled=mode!=='live';$('stop').disabled=!active;
  for(const id of ['model','delegate'])$(id).disabled=active;
  for(const id of ['duration','task'])$(id).disabled=busy;
- $('evaluate').disabled=busy||!session;$('export-csv').disabled=busy||!result;$('export-json').disabled=busy||!result;
+ $('evaluate').disabled=busy||!session;$('export-csv').disabled=busy||!result;$('export-json').disabled=busy||!session;
  $('snapshot').disabled=busy||!snapshots.length;$('clear-label').disabled=busy||!snapshots.length;
  $('preview').hidden=!active;$('empty').hidden=active;$('cue').hidden=mode!=='recording';
  $('annotate').hidden=!snapshots.length;
@@ -109,7 +109,7 @@ $('record').onclick=async()=>{
   if(samples.length<5)throw Error('Too few observations');
   // Stop and release worker; each new recording starts from a fresh VIDEO model.
   close();mode='off';session={schema:'cvmodellab-temporal-v1',task,model,delegate,version:'0.10.36-rc.20260613',capturedAt:new Date().toISOString(),cameraW,cameraH,w,h,durationMs:duration,observedFrames:seen,skippedWhileBusy:skipped,frameCallback:native?'video':'animation fallback',samples};
-  snapshots=newSnapshots;annotations=[];exported=false;$('snapshot').max=String(Math.max(0,snapshots.length-1));$('snapshot').value='0';
+  snapshots=newSnapshots;annotations=[];result=null;exported=false;$('result-table').hidden=true;$('snapshot').max=String(Math.max(0,snapshots.length-1));$('snapshot').value='0';
   $('capture-meta').textContent=samples.length+' model results / '+seen+' observed frames · '+skipped+' busy skips · '+w+'×'+h;
   status('Capture complete. All four estimators evaluate the exact same retained pose observations. Export before recording again.');
   controls();runEvaluation();
@@ -129,7 +129,7 @@ function runEvaluation(){
   result=evaluate(session.samples,session.w,session.h,config());exported=false;
   $('filter-note').textContent='Evaluated causal estimators with source timestamps. Filter work is offline CPU calculation time, not live end-to-end latency. Missing result frames are not reconstructed.';
   renderResults();review();controls();
- }catch(e){$('filter-note').textContent='Evaluation failed: '+e.message;}
+ }catch(e){$('filter-note').textContent='Evaluation failed: '+e.message+'. Captured observations are retained. Correct the settings and re-evaluate, or export JSON.';controls();}
 }
 $('evaluate').onclick=runEvaluation;
 $('defaults').onclick=()=>{for(const k of ['cutoff','beta','measurementNoise','accelerationNoise'])$(k).value=DEFAULTS[k];if(session&&mode!=='recording'&&mode!=='opening')runEvaluation();};
@@ -166,8 +166,8 @@ canvas.onclick=e=>{
 $('clear-label').onclick=()=>{if(!snapshots.length)return;const idx=snapshots[Number($('snapshot').value)].index;annotations=annotations.filter(a=>a.index!==idx||a.side!==$('side').value);exported=false;review();renderResults();};
 function download(name,content,mime){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type:mime}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 $('export-json').onclick=()=>{
- if(!session||!result)return;
- const data={...session,...result,annotations,summary:stats(),snapshotIndices:snapshots.map(s=>s.index),note:'Raw landmark coordinates and labels; no video/images. User-controlled private export. No ground truth for unlabeled frames.'};
+ if(!session)return;
+ const data={...session,...(result??{}),annotations,summary:result?stats():null,snapshotIndices:snapshots.map(s=>s.index),note:'Raw landmark coordinates and labels; no video/images. User-controlled private export. No ground truth for unlabeled frames.'};
  download('temporal-'+session.task+'-'+session.capturedAt.replaceAll(':','-')+'.json',JSON.stringify(data,null,2),'application/json');exported=true;
 };
 $('export-csv').onclick=()=>{
