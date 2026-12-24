@@ -123,7 +123,7 @@ async function analyze(model,token) {
   if (token!==epoch) return;
   const name='pose_landmarker_'+model;
   const detector=await PoseLandmarker.createFromOptions(wasm,{
-    baseOptions:{delegate:'CPU',modelAssetPath:'https://storage.googleapis.com/mediapipe-models/'+name+'/float16/1/'+name+'.task'},
+    baseOptions:{delegate:'CPU',modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/'+name+'/float16/1/'+name+'.task'},
     runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5
   });
   const rows=[];
