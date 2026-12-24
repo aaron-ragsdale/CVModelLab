@@ -59,7 +59,12 @@
         </label>
         <p>Change the threshold to see which markers disappear without rerunning inference.</p>
       </div>
-    </aside>
+    <div class="experiment">
+<h2>3 · Inference scheduling</h2>
+<p>Compare seven wrist-tracking policies on the same captured frames. Lite is recommended first.</p>
+<label>Pose model<select id="schedule-model"><option value="lite">Lite</option><option value="full">Full</option><option value="heavy">Heavy (slow)</option></select></label>
+<button id="schedule-run" disabled>Run scheduling tests</button><p id="schedule-status" role="status"></p>
+</div></aside>
   </div>
   <section id="results">
     <div class="bar"><h2>Tracking results</h2><button class="plain" id="save" disabled>Export CSV ↓</button></div>
@@ -67,7 +72,12 @@
     <div class="scroll"><table hidden><thead><tr><th>Model</th><th>Side</th><th>Marker</th><th>Still spread</th><th>Still missing</th><th>Reach missing</th><th>Longest loss</th><th>Median inference</th></tr></thead><tbody></tbody></table></div>
     <p id="notes">Spread is the RMS distance from the marker’s own center during the hold, in replay pixels. Missing counts include points below the visibility threshold. Inference time excludes the first frame. Scrub to inspect movement and lag.</p>
   </section>
-  <footer>OpenSportSense · Single person · MediaPipe Pose on CPU · No extra smoothing</footer>
+  <section id="schedule-results" style="margin-top:20px;padding:22px">
+<div class="bar"><h2>Inference scheduling results</h2><button id="schedule-save" class="plain" disabled>Export scheduling CSV ↓</button></div>
+<p>Full-rate inference is a comparison reference, not ground truth. RMS only includes frames where both estimates exist. Look at coverage and work time alongside agreement. Use the overlay menu to inspect each policy and the wrist accuracy tool to label visible wrist centers.</p>
+<div class="scroll"><table id="schedule-table" hidden><thead><tr><th>Policy</th><th>Model calls</th><th>Calls / video sec</th><th>Wrist coverage</th><th>Paired points</th><th>RMS vs full (px)</th><th>Hold spread (px)</th><th>Longest loss</th><th>Total work (ms)</th><th>p95 work/frame (ms)</th></tr></thead><tbody></tbody></table></div>
+<p id="schedule-note">No live game timing or target-hit measurements. The scheduling test is wrist-only, uses source media timestamps and the visibility threshold at run start. Patch flow is a bounded local image matcher, not a neural tracker. Export before clearing the clip.</p></section>
+<footer>OpenSportSense · Single person · MediaPipe Pose on CPU · No extra smoothing</footer>
 </main>
-<script type="module" src="replay.js"></script>
+<script type="module" src="replay.js?v=scheduling-1"></script>
 </body></html>
