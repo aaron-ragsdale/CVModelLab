@@ -43,7 +43,7 @@ $('record').onclick=async()=>{
   for(let i=3;i>0;i--){if(token!==epoch)return;$('cue').textContent='Get ready · '+i;await sleep(1000);}
   if(token!==epoch)return;
   const started=performance.now(),native=typeof video.requestVideoFrameCallback==='function';
-  let seen=0,skippedBusy=0,first=null,lastMedia=-Infinity,lastTaken=-Infinity,busy=null,error=null,handle=null;
+  let lastPresented=null,seen=0,skippedBusy=0,first=null,lastMedia=-Infinity,lastTaken=-Infinity,busy=null,error=null,handle=null;
   $('cue').textContent=cues[task];message('Recording source frames. Keep moving for 10 seconds.');
   await new Promise(resolve=>{
    let done=false;
@@ -54,16 +54,21 @@ $('record').onclick=async()=>{
     if(done)return;if(now-started>=duration||token!==epoch||error){finish();return;}handle=schedule(tick);
     if(video.readyState<2)return;
     if(video.videoWidth!==w||video.videoHeight!==h){error=Error('Camera dimensions changed');return;}
-    const media=(meta?.mediaTime??video.currentTime)*1000;if(media<=lastMedia)return;lastMedia=media;seen++;
+    // Live iPad streams may report zero mediaTime throughout capture.
+    if(native && Number.isFinite(meta?.presentedFrames)){
+     if(meta.presentedFrames===lastPresented)return;
+     lastPresented=meta.presentedFrames;
+    }
+    const media=native?now:video.currentTime*1000;if(media<=lastMedia)return;lastMedia=media;seen++;
     if(media-lastTaken<1000/rate-2)return;
     if(busy){skippedBusy++;return;}lastTaken=media;first??=media;
     cx.drawImage(video,0,0,w,h);
-    busy=blob().then(image=>{frames.push({t:media-first,image});}).catch(e=>{error=e;}).finally(()=>{busy=null;});
+    busy=blob().then(image=>{frames.push({t:media-first,image});if(token===epoch)message(frames.length+" images captured · "+seen+" frames observed");}).catch(e=>{error=e;}).finally(()=>{busy=null;});
    };
    handle=schedule(tick);
   });
   if(busy)await busy;if(token!==epoch)return;if(error)throw error;if(frames.length<5)throw Error('Too few captured frames');
-  closeCamera();clip={schema:'cvmodellab-spatial-v1',task,rate,w,h,frames,durationMs:duration,seen,skippedBusy,frameCallback:native?'video':'animation',capturedAt:new Date().toISOString(),requestedWidth:Number($('resolution').value)};
+  closeCamera();clip={schema:'cvmodellab-spatial-v1',task,rate,w,h,frames,durationMs:duration,seen,skippedBusy,sampleClock:native?'video callback now':'video.currentTime',frameCallback:native?'video':'animation',capturedAt:new Date().toISOString(),requestedWidth:Number($('resolution').value)};
   results=null;runs=[];labels=[];saved=false;$('frame').max=String(frames.length-1);$('frame').value='0';
   $('capture-meta').textContent=frames.length+' sampled source images · '+w+'×'+h+' · '+seen+' observed frames · '+skippedBusy+' busy sampling skips';
   state='off';controls();render();await evaluate();
