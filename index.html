@@ -39,12 +39,14 @@
     <aside>
       <h2>Capture settings</h2>
       <label>Camera<select id="device"><option value="">Default camera</option></select></label>
+      <label>Test camera label<select id="cameraAlias"><option value="unspecified">Choose label</option><option value="external-webcam">External webcam</option><option value="built-in-webcam">Built-in webcam</option><option value="ipad-front">iPad front camera</option><option value="ipad-rear">iPad rear camera</option><option value="other">Other camera</option></select></label>
       <div class="pair">
         <label>Resolution<select id="res"><option value="640">640 × 360</option><option value="1280" selected>1280 × 720</option><option value="1920">1920 × 1080</option><option value="0">Auto</option></select></label>
         <label>Frame rate<select id="target"><option>15</option><option selected>30</option><option>60</option><option value="0">Auto</option></select></label>
       </div>
       <button id="apply" disabled>Apply settings</button>
       <p id="message" role="status">These are requests. Check the measurements to see what your device delivers.</p>
+      <details><summary>Reported camera capabilities</summary><pre id="cameraProfile" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem">Start the camera to inspect capabilities.</pre><p>Ranges are browser-reported. They do not guarantee that every resolution/FPS combination is supported.</p></details>
       <details><summary>Exposure &amp; focus</summary><div id="hardware">Start the camera to check available controls.</div></details>
       <details><summary>Framing &amp; scale</summary>
         <p>Hold a ruler or an object of known length parallel to the camera at the distance you’ll play. Click both ends in the preview.</p>
@@ -67,7 +69,7 @@
     <div><h2>Light distribution <span id="clip"></span></h2><canvas width="576" height="110" id="hist"></canvas>
       <p>Dark pixels appear on the left, bright pixels on the right. Spikes at the edges can indicate lost detail.</p></div>
   </section>
-  <section id="results"><div class="bar"><h2>Session results</h2><button class="plain" id="save" disabled>Export CSV ↓</button></div>
+  <section id="results"><div class="bar"><h2>Session results</h2><button class="plain" id="save" disabled>Export CSV ↓</button><button class="plain" id="saveProfile" disabled>Export profile JSON ↓</button></div>
     <p id="hint">Run a test to compare settings here. Reloading clears the session.</p>
     <div class="scroll"><table hidden><thead><tr><th>Run</th><th>Requested</th><th>Reported</th><th>Observed FPS</th><th>95th % gap</th><th>Mean luma</th><th>px/cm</th><th>Still FPS</th><th>Wave FPS</th></tr></thead><tbody></tbody></table></div>
   </section>
