@@ -9,7 +9,7 @@ function controls(){
  const busy=['opening','capture','evaluate'].includes(state),camera=['opening','live','capture'].includes(state);
  $('start').disabled=state!=='off';$('record').disabled=state!=='live';$('stop').disabled=!camera&&!busy;
  $('evaluate').disabled=busy||camera||!clip;$('csv').disabled=busy||!results;$('json').disabled=busy||!results;
- for(const k of ['task','rate','resolution'])$(k).disabled=busy||camera;
+ for(const k of ['task','rate','resolution','cameraDevice'])$(k).disabled=busy||camera;
  for(const k of ['model','delegate','roiScale','policy'])$(k).disabled=busy;
  $('preview').hidden=!camera;$('empty').hidden=camera;$('cue').hidden=state!=='capture';
  $('progress').hidden=!['capture','evaluate'].includes(state);$('review').hidden=!clip||busy;$('frame').disabled=!clip||busy;$('clear').disabled=!clip||busy; $('condition').disabled=busy||runs.length<2;
@@ -20,14 +20,25 @@ function stop(msg){epoch++;closeCamera();closeWorker();state='off';controls();me
 $('stop').onclick=()=>stop('Stopped. Last completed capture remains available.');
 window.addEventListener('pagehide',()=>{epoch++;closeCamera();closeWorker();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='capture')stop('Recording interrupted because tab was hidden. Repeat with this tab visible.');});
+async function listCameras(activeId){
+ if(!navigator.mediaDevices?.enumerateDevices)return;
+ try{
+  const sel=$('cameraDevice'),selected=sel.value||activeId||'',devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId);
+  sel.replaceChildren(new Option('Browser default',''));
+  devices.forEach((d,i)=>sel.append(new Option(d.label||'Camera '+(i+1),d.deviceId)));
+  if(devices.some(d=>d.deviceId===selected))sel.value=selected;
+ }catch{/* Camera list may remain unavailable until permission is granted. */}
+}
+listCameras();
 $('start').onclick=async()=>{
  if(state!=='off')return;const token=++epoch;state='opening';controls();message('Requesting camera…');
  try{
-  const w=Number($('resolution').value),s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:w},height:{ideal:Math.round(w*9/16)},frameRate:{ideal:30},facingMode:'user'}});
+  const w=Number($('resolution').value),selected=$('cameraDevice').value,s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:w},height:{ideal:Math.round(w*9/16)},frameRate:{ideal:30},...(selected?{deviceId:{exact:selected}}:{facingMode:'user'})}});
   if(token!==epoch){s.getTracks().forEach(t=>t.stop());return;}
   stream=s;video.srcObject=s;await video.play();if(token!==epoch)return;
   if(!video.videoWidth||!video.videoHeight)throw Error('No camera dimensions');
-  state='live';controls();message('Camera ready at '+video.videoWidth+' × '+video.videoHeight+'. Record the selected movement task.');
+  await listCameras(s.getVideoTracks()[0]?.getSettings()?.deviceId);if(token!==epoch)return;
+  state='live';controls();message((s.getVideoTracks()[0]?.label||'Camera')+' · requested '+w+' × '+Math.round(w*9/16)+' · delivered '+video.videoWidth+' × '+video.videoHeight+(video.videoWidth!==w||video.videoHeight!==Math.round(w*9/16)?' (different from request). Check before recording.':'. Record the selected movement task.'));
  }catch(e){if(token===epoch)stop('Camera failed: '+e.message);}
 };
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -133,8 +144,8 @@ review.onclick=e=>{if(!clip||state!=='off')return;const r=review.getBoundingClie
 $('clear').onclick=()=>{const index=Number($('frame').value),side=$('side').value;labels=labels.filter(a=>!(a.index===index&&a.side===side));saved=false;render();drawReview();};
 function download(ext,content,mime){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type:mime}));a.href=url;a.download='capture-roi-'+clip.task+'-'+(runs.length>1?'comparison':runs[0]?.settings.policy)+'-'+clip.capturedAt.replaceAll(':','-')+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);saved=true;}
 $('json').onclick=()=>{if(!results)return;const {frames,...metadata}=clip;download('json',JSON.stringify({...metadata,sampledFrames:frames.length,runs,labels,summary:summarize(runs,labels),config:CONFIG,version:'0.10.36-rc.20260613',note:'Private motion coordinates; no images. Fixed raw preprocessing. Pose IMAGE and hand IMAGE across all conditions; avoids internal VIDEO tracker state across moving crops. All hand calls actually executed on sampled source frames; not live throughput.'},null,2),'application/json');};
-$('csv').onclick=()=>{if(!results)return;const rows=[['frame','media_ms','task','policy','pose_model','delegate','image_w','image_h','side','pose_x','pose_y','fused_x','fused_y','source','call','reason','visibility','presence','velocity_diagonal_per_s','near_edge','recent_disagreement','hand_x','hand_y','reference_x','reference_y','pose_ms','roi_ms','roi_calls','total_ms','roi_x','roi_y','roi_w','roi_h','roi_scale','pose_input_w','pose_input_h','body_x','body_y','body_w','body_h','global_frame','resize_ms','round_trip_ms','camera_label','pose_mode']];
+$('csv').onclick=()=>{if(!results)return;const rows=[['frame','media_ms','task','policy','pose_model','delegate','image_w','image_h','side','pose_x','pose_y','fused_x','fused_y','source','call','reason','visibility','presence','velocity_diagonal_per_s','near_edge','recent_disagreement','hand_x','hand_y','reference_x','reference_y','pose_ms','roi_ms','roi_calls','total_ms','roi_x','roi_y','roi_w','roi_h','roi_scale','pose_input_w','pose_input_h','body_x','body_y','body_w','body_h','global_frame','resize_ms','round_trip_ms','camera_label','pose_mode','requested_width','requested_height']];
  for(const run of runs)run.frames.forEach((f,i)=>{for(const side of SIDES){const pose=f.wrists[side],v=f.fused[side],d=f.decisions[side],q=f.quality[side],a=f.assigned[side],ref=labels.find(l=>l.index===i&&l.side===side),b=f.rois[side];
-  rows.push([i+1,f.t,clip.task,run.settings.policy,run.settings.model,run.settings.delegate,clip.w,clip.h,side,pose?.x,pose?.y,v.point?.x,v.point?.y,v.source,d.call,d.reason,q.visibility,q.presence,d.velocity,d.nearEdge,d.disagreement,a?.wrist?.x,a?.wrist?.y,ref?.x,ref?.y,f.timing.poseMs,f.timing.roiMs,f.timing.roiCalls,f.timing.totalMs,b?.x,b?.y,b?.w,b?.h,run.settings.roiScale,f.poseW,f.poseH,f.bodyRect.x,f.bodyRect.y,f.bodyRect.w,f.bodyRect.h,f.globalFrame,f.timing.resizeMs,f.timing.roundTripMs,clip.cameraLabel,'IMAGE']);}});
+  rows.push([i+1,f.t,clip.task,run.settings.policy,run.settings.model,run.settings.delegate,clip.w,clip.h,side,pose?.x,pose?.y,v.point?.x,v.point?.y,v.source,d.call,d.reason,q.visibility,q.presence,d.velocity,d.nearEdge,d.disagreement,a?.wrist?.x,a?.wrist?.y,ref?.x,ref?.y,f.timing.poseMs,f.timing.roiMs,f.timing.roiCalls,f.timing.totalMs,b?.x,b?.y,b?.w,b?.h,run.settings.roiScale,f.poseW,f.poseH,f.bodyRect.x,f.bodyRect.y,f.bodyRect.w,f.bodyRect.h,f.globalFrame,f.timing.resizeMs,f.timing.roundTripMs,clip.cameraLabel,'IMAGE',clip.requestedWidth,Math.round(clip.requestedWidth*9/16)]);}});
  download('csv',rows.map(row=>row.map(v=>v==null?'':'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n'),'text/csv');};
 controls();
