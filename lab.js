@@ -8,7 +8,24 @@ sample.height = 90;
 const ctx = sample.getContext('2d',{willReadFrequently:true});
 const nativeFrames = !!video.requestVideoFrameCallback;
 const num = x => Number.isFinite(x) ? x.toFixed(1) : '–';
-const results = [];
+const results = [], profiles=[];
+const profileKeys=['width','height','frameRate','aspectRatio','facingMode','resizeMode','zoom','focusMode','focusDistance','exposureMode','exposureTime','exposureCompensation','whiteBalanceMode','brightness','contrast','sharpness','saturation','torch'];
+function safeFields(obj){return Object.fromEntries(profileKeys.filter(k=>obj?.[k]!=null).map(k=>[k,obj[k]]))}
+function cameraSnapshot(){
+  if(!track)return null;
+  let capabilities=null;
+  try{if(track.getCapabilities)capabilities=safeFields(track.getCapabilities())}catch{}
+  return {capabilities,settings:safeFields(track.getSettings()),decodedWidth:video.videoWidth,decodedHeight:video.videoHeight};
+}
+function showProfile(){const el=$('cameraProfile');if(el)el.textContent=JSON.stringify(cameraSnapshot(),null,2)}
+function imageQuality(rgba,w,h){
+  const n=w*h,gray=new Float32Array(n);let sum=0,sq=0;
+  for(let i=0;i<n;i++){const j=i*4,v=.2126*rgba[j]+.7152*rgba[j+1]+.0722*rgba[j+2];gray[i]=v;sum+=v;sq+=v*v}
+  let edge=0,edgeSq=0,count=0;
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,v=4*gray[i]-gray[i-1]-gray[i+1]-gray[i-w]-gray[i+w];edge+=v;edgeSq+=v*v;count++}
+  return {lumaStd:Math.sqrt(Math.max(0,sq/n-(sum/n)**2)),laplacianVariance:Math.max(0,edgeSq/count-(edge/count)**2)};
+}
+const meanOf=values=>values.length?values.reduce((a,b)=>a+b,0)/values.length:null;
 let pending=false;
 let stream, track, opening=false, generation=0, requested, callback;
 let frames=[], lastSample=-Infinity, lastTime=-1, run, scale, marks=null;
@@ -18,7 +35,7 @@ function controls() {
   const locked = opening || !!run;
   $('start').disabled = opening;
   $('stop').disabled = !stream && !opening;
-  for (const id of ['device','target','res','length','mirror']) $(id).disabled=locked;
+  for (const id of ['device','target','res','length','mirror','cameraAlias']) $(id).disabled=locked;
   for (const id of ['apply','run','measure']) $(id).disabled=locked || !track;
   if (pending) $('run').disabled=true;
   for (const el of $('hardware').querySelectorAll('input,select')) el.disabled=locked;
@@ -55,6 +72,7 @@ function stop() {
   for (const id of ['gap','clip']) $(id).textContent='';
   for (const id of ['hist','timing']) $(id).getContext('2d').clearRect(0,0,576,110);
   $('hardware').textContent='Start the camera to check available controls.';
+  if($('cameraProfile'))$('cameraProfile').textContent='Start the camera to inspect capabilities.';
   message('Camera off. Session results stay here until you reload.');
   controls();
 }
@@ -121,7 +139,8 @@ function updateSize() {
 }
 
 function hardware() {
-  const caps=track.getCapabilities?.() || {};
+  let caps={};try{caps=track.getCapabilities?.()||{}}catch{}
+  showProfile();
   const settings=track.getSettings();
   const box=$('hardware');
   box.replaceChildren();
@@ -185,7 +204,7 @@ function bars(id,values,maximum,guide) {
   }
 }
 
-function tick() {
+function tick(callbackAt,metadata) {
   if (!track) return;
   callback=nativeFrames ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
   if (video.readyState<2 || (!nativeFrames && video.currentTime===lastTime)) return;
@@ -193,14 +212,14 @@ function tick() {
   const now=performance.now();
   frames.push(now);
   while (frames[0]<now-3000) frames.shift();
-  if (run && now<=run.end) run.times.push(now);
+  if (run && now<=run.end) {run.times.push(now);if(metadata&&Number.isFinite(metadata.presentedFrames)&&Number.isFinite(metadata.mediaTime))run.videoFrames.push({atMs:now-run.start,presentedFrames:metadata.presentedFrames,mediaTime:metadata.mediaTime})}
   if (now-lastSample<200) return;
   lastSample=now;
   updateSize();
   $('badge').textContent='Live';
   ctx.drawImage(video,0,0,160,90);
-  const light=histogram(ctx.getImageData(0,0,160,90).data);
-  if (run && now<=run.end) run.light.push(light.mean);
+  const rgba=ctx.getImageData(0,0,160,90).data,light=histogram(rgba);
+  if (run && now<=run.end) {run.light.push(light.mean);run.quality.push({atMs:now-run.start,luma:light.mean,nearLimits:light.edges,...imageQuality(rgba,160,90)})}
   const gaps=intervals(frames);
   const {fps,p95}=summarize(gaps);
   $('fps').textContent=num(fps);
@@ -222,7 +241,7 @@ function cancelTest(note) {
 function begin() {
   if (marks) clearScale();
   const now=performance.now();
-  run={start:now,end:now+10000,times:[],light:[],settings:track.getSettings()};
+  run={start:now,end:now+10000,times:[],light:[],settings:track.getSettings(),cameraAlias:$('cameraAlias').value,profile:cameraSnapshot(),videoFrames:[],quality:[]};
   $('progress').value=0;
   $('progress').hidden=false;
   $('cue').textContent='Hold still';
@@ -253,12 +272,17 @@ function finish() {
   for (const key of ['exposureMode','exposureCompensation','exposureTime','focusMode','focusDistance','brightness','contrast','whiteBalanceMode']) {
     row[key]=settings[key]??'';
   }
+  const fs=run.videoFrames;
+  const missed=fs.length>1?fs.slice(1).reduce((n,x,i)=>n+Math.max(0,x.presentedFrames-fs[i].presentedFrames-1),0):null;
+  Object.assign(row,{camera_alias:run.cameraAlias,reported_width:run.profile?.settings?.width??'',reported_height:run.profile?.settings?.height??'',decoded_width:run.profile?.decodedWidth??'',decoded_height:run.profile?.decodedHeight??'',reported_fps:run.profile?.settings?.frameRate??'',presented_frame_counter_gaps:missed??'',mean_luma_std:num(meanOf(run.quality.map(q=>q.lumaStd))),mean_laplacian_variance:num(meanOf(run.quality.map(q=>q.laplacianVariance))),mean_near_limits_pct:num(meanOf(run.quality.map(q=>q.nearLimits)))});
+  profiles.push({summary:{...row},cameraAtStart:run.profile,cameraAtEnd:cameraSnapshot(),callbackOffsetsMs:times.map(t=>t-run.start),videoFrames:fs,qualitySamples:run.quality});
   results.push(row);
   const tr=document.querySelector('tbody').insertRow();
   Object.values(row).slice(0,9).forEach(value=>tr.insertCell().textContent=value);
   $('hint').textContent='Each row covers 10 seconds. The 95th percentile shows the gap that 95% of observed frame intervals stayed at or below.';
   document.querySelector('table').hidden=false;
   $('save').disabled=false;
+  $('saveProfile').disabled=false;
   cancelTest('Run '+results.length+' added to session results.');
 }
 
@@ -286,6 +310,10 @@ $('save').onclick=()=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
 
+$('saveProfile').onclick=()=>{
+  const payload={schema:'cvmodellab-camera-profile-v1',exportedAt:new Date().toISOString(),environment:{userAgent:navigator.userAgent,logicalCores:navigator.hardwareConcurrency,deviceMemoryGB:navigator.deviceMemory,devicePixelRatio:devicePixelRatio,screenWidth:screen.width,screenHeight:screen.height},runs:profiles};
+  const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));link.download='camera-profile-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
 $('measure').onclick=()=>{
   const cancel=!!marks;
   clearScale();
