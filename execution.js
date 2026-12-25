@@ -36,14 +36,14 @@ $('capture').onclick=()=>{
  const token=++epoch,start=performance.now()+3000,cameraW=video.videoWidth,cameraH=video.videoHeight;
  const scale=Math.min(1,640/cameraW,480/cameraH),w=Math.round(cameraW*scale),h=Math.round(cameraH*scale);
  const useNative=typeof video.requestVideoFrameCallback==='function';
- let last=-1,first=null,firstBrowser=null,handle=null,timer=null;
+ let presented=null,last=-1,first=null,firstBrowser=null,handle=null,timer=null;
  frames=[];mode='capturing';controls();
  function finish(error){
   clearInterval(timer);if(handle!==null){if(useNative)video.cancelVideoFrameCallback(handle);else cancelAnimationFrame(handle);}
   stopCamera();if(error||frames.length<3){clearCapture();$('capture-status').textContent=error||'Capture incomplete; try again.';return;}
   const intervals=frames.slice(1).map((f,i)=>f.offset-frames[i].offset);
   const period=percentile(intervals,.5)||33.333,duration=frames.at(-1).offset+period;
-  clipInfo={id:'clip-'+Date.now(),width:w,height:h,cameraW,cameraH,observation:useNative?'video callback':'playback time via rAF',frames:frames.length,durationMs:duration,sourceIntervalsMs:intervals,offsetsMs:frames.map(f=>f.offset)};
+  clipInfo={id:'clip-'+Date.now(),width:w,height:h,cameraW,cameraH,observation:useNative?'video callback clock':'playback time via rAF',frames:frames.length,durationMs:duration,sourceIntervalsMs:intervals,offsetsMs:frames.map(f=>f.offset)};
   captures.push(clipInfo);view.width=w;view.height=h;$('screen').style.aspectRatio=w+'/'+h;
   ctx.drawImage(frames[0].image,0,0);mode='ready';$('capture-status').textContent=frames.length+' captured frames · '+w+' × '+h+' · '+(duration/1000).toFixed(2)+' s';controls();
  }
@@ -58,7 +58,12 @@ $('capture').onclick=()=>{
   if(token!==epoch||mode!=='capturing')return;
   handle=useNative?video.requestVideoFrameCallback(collect):requestAnimationFrame(collect);
   if(document.hidden||now<start||now>=start+4000||frames.length>=120||video.readyState<2)return;
-  const media=(meta?.mediaTime??video.currentTime)*1000;
+  // Some iPad streams report mediaTime=0 for every presented frame.
+  if(useNative && Number.isFinite(meta?.presentedFrames)){
+   if(meta.presentedFrames===presented)return;
+   presented=meta.presentedFrames;
+  }
+  const media=useNative?now:video.currentTime*1000;
   if(media<=last||media-last<23)return;
   if(video.videoWidth!==cameraW||video.videoHeight!==cameraH){finish('Camera dimensions changed.');return;}
   last=media;first??=media;firstBrowser??=now;
@@ -80,7 +85,7 @@ function wrists(result){const p=result.landmarks[0]||[];return [15,16].map(i=>{l
 async function mainAdapter(model,delegate){
  const api=await getLibrary(),wasm=await api.FilesetResolver.forVisionTasks(CDN+'/wasm'),canvas=document.createElement('canvas');
  const d=await api.PoseLandmarker.createFromOptions(wasm,{baseOptions:{modelAssetPath:modelURL(model),delegate},canvas,runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
- return {async infer(bitmap,media){try{const t=performance.now(),r=d.detectForVideo(bitmap,media);return {inferenceMs:performance.now()-t,wrists:wrists(r)};}finally{bitmap.close();}},async close(){d.close();}};
+ return {async infer(bitmap,media){try{const t=performance.now(),r=d.detectForVideo(bitmap,media);return {inferenceMs:performance.now()-t,wrists:wrists(r)};}finally{bitmap.close();}},async close(){try{d.close();}finally{canvas.width=canvas.height=0;}}};
 }
 async function workerAdapter(model,delegate){
  if(typeof Worker==='undefined'||typeof OffscreenCanvas==='undefined')throw Error('Worker or OffscreenCanvas unsupported');
@@ -106,6 +111,18 @@ async function workerAdapter(model,delegate){
  catch(e){await close();throw e;}
  return {async infer(bitmap,media){try{return await request('frame',{bitmap,media},[bitmap]);}catch(e){try{bitmap.close();}catch{}throw e;}},close};
 }
+function bounded(task,ms,label,dispose){
+ return new Promise((resolve,reject)=>{
+  let expired=false;
+  const timer=setTimeout(()=>{expired=true;reject(Error(label+' timed out'));},ms);
+  task.then(value=>{
+   clearTimeout(timer);
+   if(expired)Promise.resolve().then(()=>dispose?.(value)).catch(()=>{});
+   else resolve(value);
+  },err=>{clearTimeout(timer);reject(err);});
+ });
+}
+const prepare=image=>bounded(createImageBitmap(image),5000,'Frame preparation',b=>b.close());
 function render(frame,points){
  ctx.drawImage(frame.image,0,0);
  for(const p of points||[]){if(!p)continue;ctx.beginPath();ctx.arc(p.x*view.width,p.y*view.height,6,0,Math.PI*2);ctx.fillStyle='#63ffcf';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#17201d';ctx.stroke();}
@@ -122,7 +139,7 @@ async function runPaced(adapter,clip,repeats){
   busy=true;lastSent=index;
   const nominal=started+timeline[index].offset,prepStart=performance.now();
   try{
-   const bitmap=await createImageBitmap(timeline[index].image),prepared=performance.now();
+   const bitmap=await prepare(timeline[index].image),prepared=performance.now();
    const r=await adapter.infer(bitmap,1000+timeline[index].offset),returned=performance.now();
    latest=r.wrists;
    samples.push({frame:index+1,sourceOffsetMs:timeline[index].offset,prepareMs:prepared-prepStart,inferenceMs:r.inferenceMs,roundTripMs:returned-prepared,ageMs:returned-nominal,wrists:r.wrists});
@@ -141,7 +158,8 @@ async function runPaced(adapter,clip,repeats){
     requestAnimationFrame(tick);
    }
    // A hidden tab can stop rAF; polling only ensures an interrupted run terminates.
-   const watchdog=setInterval(()=>{if(document.hidden||interrupted){done=true;clearInterval(watchdog);resolve();}else if(done)clearInterval(watchdog);},100);
+   const watchdog=setInterval(()=>{if(!done && performance.now()-started>duration+5000)failure=Error('Replay stalled');
+   if(document.hidden||interrupted||failure){done=true;clearInterval(watchdog);resolve();}else if(done)clearInterval(watchdog);},100);
    requestAnimationFrame(tick);
   });
   if(pending)await pending;
@@ -159,22 +177,29 @@ $('run').onclick=async()=>{
  if(mode!=='ready'||document.hidden)return;
  const selected=MODES.filter(c=>checked().includes(c.id)),model=$('model').value,clip=clipInfo,repeats=Number($('repeats').value);
  mode='running';controls();
- for(const c of selected){
+ let completed=0;
+ try{
+ for(const [index,c] of selected.entries()){
+  const progress=stage=>message((index+1)+'/'+selected.length+' · '+c.label+' · '+stage);
+  progress('Initializing…');
+  await new Promise(r=>setTimeout(r,100));
   let adapter;const row={run:nextRun++,clip:clip.id,model,mode:c.id,delegate:c.delegate,status:'pending'};
   results.push(row);
   try{
-   message('Initializing '+c.label+'…');const t=performance.now();
-   adapter=await (c.worker?workerAdapter(model,c.delegate):mainAdapter(model,c.delegate));row.initMs=performance.now()-t;
-   message('Warming up '+c.label+' (3 calls)…');
-   for(let i=0;i<3;i++){const bitmap=await createImageBitmap(frames[0].image);await adapter.infer(bitmap,i*33);}
+   const t=performance.now();
+   adapter=await (c.worker?workerAdapter(model,c.delegate):bounded(mainAdapter(model,c.delegate),45000,"Main initialization",a=>a.close()));row.initMs=performance.now()-t;
+   progress('Warming up…');
+   for(let i=0;i<3;i++){const bitmap=await prepare(frames[0].image);await adapter.infer(bitmap,i*33);}
    if(document.hidden)throw Error('Tab hidden before playback');
-   message('Replaying '+c.label+' · '+repeats+' clip loop(s)…');
+   progress('Replaying '+repeats+' loop(s)…');
    Object.assign(row,await runPaced(adapter,clip,repeats),{status:'Completed (requested delegate)'});
   }catch(e){row.status='Failed: '+(e?.message||String(e));}
-  finally{try{await adapter?.close();}catch(e){row.status+='; cleanup: '+e.message;}table();}
+  finally{progress('Closing…');try{await adapter?.close();}catch(e){row.status+='; cleanup: '+e.message;}table();completed++;}
   if(document.hidden)break;
  }
- mode='ready';controls();message('Finished. Export results; failed or unsupported configurations remain visible.');
+ message((completed===selected.length?'Finished':'Interrupted because the tab was hidden')+' · '+completed+'/'+selected.length+' tested. Check results for failures.');
+ }catch(e){message('Benchmark interrupted: '+e.message);}
+ finally{mode='ready';controls();}
 };
 const fmt=n=>n==null?'—':Number(n).toFixed(1);
 function table(){
